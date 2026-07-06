@@ -4,8 +4,10 @@ const state = {
     updatedAt: new Date().toISOString(),
   },
   duties: [],
-  visibleMonth: new Date(2026, 5, 1),
+  visibleMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   mode: "admin",
+  isShare: false,
+  editingDutyId: null,
 };
 
 const els = {
@@ -59,10 +61,36 @@ const els = {
   familyCreatedMessage: document.querySelector("#familyCreatedMessage"),
   copyFamilyCreatedMessage: document.querySelector("#copyFamilyCreatedMessage"),
   closeFamilyCreatedModal: document.querySelector("#closeFamilyCreatedModal"),
+  nowCard: document.querySelector("#nowCard"),
+  nowStatus: document.querySelector("#nowStatus"),
+  nowDetail: document.querySelector("#nowDetail"),
+  nowUpdated: document.querySelector("#nowUpdated"),
+  nowFresh: document.querySelector("#nowFresh"),
+  dutyEditor: document.querySelector("#dutyEditor"),
+  dutyEditorList: document.querySelector("#dutyEditorList"),
+  addDutyButton: document.querySelector("#addDutyButton"),
+  dutyModal: document.querySelector("#dutyModal"),
+  dutyForm: document.querySelector("#dutyForm"),
+  dutyModalTitle: document.querySelector("#dutyModalTitle"),
+  dutyField: {
+    date: document.querySelector("#dutyDate"),
+    type: document.querySelector("#dutyType"),
+    from: document.querySelector("#dutyFrom"),
+    to: document.querySelector("#dutyTo"),
+    flight: document.querySelector("#dutyFlight"),
+    start: document.querySelector("#dutyStart"),
+    end: document.querySelector("#dutyEnd"),
+    reportTime: document.querySelector("#dutyReport"),
+    notes: document.querySelector("#dutyNotes"),
+  },
+  dutyFormError: document.querySelector("#dutyFormError"),
+  deleteDutyButton: document.querySelector("#deleteDutyButton"),
+  cancelDutyButton: document.querySelector("#cancelDutyButton"),
 };
 
 const STORAGE_KEY = "pilot-family-schedule-v1";
 const PUBLISHED_ROSTER_KEY = "pilot-family-published-v1";
+const LAST_SEEN_KEY = "pilot-family-last-seen-v1";
 const PILOT_TOKEN_KEY = "pilot-roster-token";
 const PILOT_SESSION_KEY = "pilot-roster-session";
 const LOCAL_PILOT_TOKEN = "test-token";
@@ -204,7 +232,25 @@ function initFirebase() {
   firebaseState.auth = window.firebase.auth();
   firebaseState.db = window.firebase.firestore();
   firebaseState.functions = window.firebase.app().functions(FUNCTIONS_REGION);
+  enableFirestoreOffline();
   return true;
+}
+
+function enableFirestoreOffline() {
+  // Cache offline-first do Firestore: mantem a ultima escala sincronizada disponivel
+  // sem rede e reenvia escritas pendentes do piloto ao reconectar.
+  try {
+    firebaseState.db
+      .enablePersistence({ synchronizeTabs: true })
+      .catch((error) => {
+        // failed-precondition (varias abas) ou unimplemented (navegador sem suporte) sao esperados.
+        if (error?.code !== "failed-precondition" && error?.code !== "unimplemented") {
+          console.error(error);
+        }
+      });
+  } catch (error) {
+    console.error(error);
+  }
 }
 
 function configureLegacyAuthUi() {
@@ -529,15 +575,22 @@ function parseCSV(text) {
   return rows;
 }
 
+function isRealCalendarDate(isoDate) {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
 function parseDate(value) {
   const raw = String(value || "").trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return isRealCalendarDate(raw) ? raw : "";
   const match = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
   if (!match) return "";
   const day = match[1].padStart(2, "0");
   const month = match[2].padStart(2, "0");
   const year = match[3].length === 2 ? `20${match[3]}` : match[3];
-  return `${year}-${month}-${day}`;
+  const isoDate = `${year}-${month}-${day}`;
+  return isRealCalendarDate(isoDate) ? isoDate : "";
 }
 
 function parseFlexibleDate(value, fallbackYear) {
@@ -575,11 +628,12 @@ function parseFlexibleDate(value, fallbackYear) {
 
 function normalizeTime(value) {
   const raw = String(value || "").trim();
-  const colon = raw.match(/^(\d{1,2}):(\d{2})$/);
-  if (colon) return `${colon[1].padStart(2, "0")}:${colon[2]}`;
-  const compact = raw.match(/^(\d{2})(\d{2})$/);
-  if (compact) return `${compact[1]}:${compact[2]}`;
-  return "";
+  const match = raw.match(/^(\d{1,2}):(\d{2})$/) || raw.match(/^(\d{2})(\d{2})$/);
+  if (!match) return "";
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return "";
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
 }
 
 function minutesFromTime(value) {
@@ -761,12 +815,16 @@ function parsePlainScheduleText(text) {
       if (base) airportMatches.push(base);
     }
     const flightMatch = line.toUpperCase().match(/\b[A-Z]{2}\s?\d{3,5}\b/);
-    const hasKeyword = /(^|[^A-Z])(voo|flight|folga|reserva|standby|treinamento|simulador|curso|posicionamento|deadhead|pernoite|DO|ASB|HSB|HSBE)(?=[^A-Z]|\d|$)/i.test(line) || Boolean(compactActivityCode(line)) || Boolean(neoCode);
+    const activityCode = compactActivityCode(line);
+    const hasKeyword = /(^|[^A-Z])(voo|flight|folga|reserva|standby|treinamento|simulador|curso|posicionamento|deadhead|pernoite|DO|ASB|HSB|HSBE)(?=[^A-Z]|\d|$)/i.test(line) || Boolean(activityCode) || Boolean(neoCode);
     const hasRouteOrFlight = airportMatches.length >= 2 || Boolean(flightMatch);
+    // Atividades sem horario (ex.: "DO GRU" = folga o dia todo, ou codigo Neo de folga/ferias)
+    // ainda sao itens validos: mantemos desde que tenham base/aeroporto reconhecido.
+    const keepTimelessActivity = (Boolean(activityCode) || Boolean(neoCode)) && airportMatches.length > 0;
 
     if (!lineDate && !hasKeyword && !hasRouteOrFlight) continue;
-    if (!timeMatches.length && !hasRouteOrFlight && !neoCode) continue;
-    if (!hasKeyword && !hasRouteOrFlight && timeMatches.length < 2) continue;
+    if (!timeMatches.length && !hasRouteOrFlight && !neoCode && !keepTimelessActivity) continue;
+    if (!hasKeyword && !hasRouteOrFlight && timeMatches.length < 2 && !keepTimelessActivity) continue;
 
     const type = inferType(line, hasRouteOrFlight, neoCode);
     const timedActivity = ["Reserva", "Sobreaviso", "Folga"].includes(type);
@@ -874,11 +932,15 @@ function showLoading(message = "Carregando...") {
   loadingState.message = message;
   if (els.loadingMessage) els.loadingMessage.textContent = message;
   if (els.loadingOverlay) els.loadingOverlay.hidden = false;
+  document.body?.setAttribute?.("aria-busy", "true");
 }
 
 function hideLoading() {
   loadingState.depth = Math.max(0, loadingState.depth - 1);
-  if (loadingState.depth === 0 && els.loadingOverlay) els.loadingOverlay.hidden = true;
+  if (loadingState.depth === 0 && els.loadingOverlay) {
+    els.loadingOverlay.hidden = true;
+    document.body?.setAttribute?.("aria-busy", "false");
+  }
 }
 
 async function withLoading(message, task) {
@@ -948,7 +1010,11 @@ function publishedRosterCacheKey(month = monthKey(state.visibleMonth)) {
 
 function saveLocal() {
   if (state.mode === "family") return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ meta: state.meta, duties: state.duties }));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ meta: state.meta, duties: state.duties }));
+  } catch (error) {
+    console.error(error);
+  }
 }
 
 function loadLocal() {
@@ -996,6 +1062,11 @@ function readShareFromUrl() {
     state.meta = { ...state.meta, ...payload.meta };
     state.duties = Array.isArray(payload.duties) ? payload.duties.map(normalizeDuty).filter(Boolean) : [];
     state.mode = "family";
+    state.isShare = true;
+    if (state.duties[0]) {
+      const [year, month] = state.duties[0].date.split("-").map(Number);
+      state.visibleMonth = new Date(year, month - 1, 1);
+    }
     sortDuties();
     return true;
   } catch {
@@ -1433,11 +1504,14 @@ function syncMetaFromInputs() {
   render();
 }
 
+function distinctDutyDays(predicate) {
+  return new Set(dutiesForMonth().filter(predicate).map((duty) => duty.date)).size;
+}
+
 function renderSummary() {
-  const monthDuties = dutiesForMonth();
-  els.offDays.textContent = String(monthDuties.filter((duty) => typeToClass(duty.type) === "off").length);
-  els.reserveDays.textContent = String(monthDuties.filter((duty) => typeToClass(duty.type) === "reserve").length);
-  els.standbyDays.textContent = String(monthDuties.filter((duty) => typeToClass(duty.type) === "standby").length);
+  els.offDays.textContent = String(distinctDutyDays((duty) => typeToClass(duty.type) === "off"));
+  els.reserveDays.textContent = String(distinctDutyDays((duty) => typeToClass(duty.type) === "reserve"));
+  els.standbyDays.textContent = String(distinctDutyDays((duty) => typeToClass(duty.type) === "standby"));
   els.inactiveDays.textContent = String(inactiveDatesForMonth().length);
   els.updatedAt.textContent = new Intl.DateTimeFormat("pt-BR", {
     day: "2-digit",
@@ -1445,6 +1519,119 @@ function renderSummary() {
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(state.meta.updatedAt || Date.now()));
+}
+
+function rosterSeenKey() {
+  return firebaseState.targetPilotId ? `${LAST_SEEN_KEY}-${firebaseState.targetPilotId}` : LAST_SEEN_KEY;
+}
+
+function isRosterFresh() {
+  if (state.mode !== "family" || state.isShare || !state.meta.updatedAt) return false;
+  try {
+    const seen = localStorage.getItem(rosterSeenKey());
+    return !seen || state.meta.updatedAt > seen;
+  } catch {
+    return false;
+  }
+}
+
+function markRosterSeen() {
+  if (state.mode !== "family" || state.isShare || !state.meta.updatedAt) return;
+  try {
+    localStorage.setItem(rosterSeenKey(), state.meta.updatedAt);
+  } catch (error) {
+    console.error(error);
+  }
+  if (els.nowFresh) els.nowFresh.hidden = true;
+}
+
+function scheduleRosterSeen() {
+  if (typeof setTimeout !== "function") return;
+  setTimeout(markRosterSeen, 6000);
+}
+
+function dutyRoutePlain(duty) {
+  if (duty.from && duty.to) return `${duty.from} → ${duty.to}`;
+  return dutyPlaceLabel(duty);
+}
+
+function isTimeWithinDuty(nowMinutes, start, end) {
+  const startMinutes = minutesFromTime(start);
+  if (startMinutes === null) return false;
+  const endMinutes = minutesFromTime(end);
+  if (endMinutes === null) return nowMinutes >= startMinutes;
+  if (endMinutes >= startMinutes) return nowMinutes >= startMinutes && nowMinutes <= endMinutes;
+  return nowMinutes >= startMinutes; // jornada que vira o dia
+}
+
+function currentPilotStatus(referenceDate = new Date()) {
+  const todayK = dateKey(referenceDate);
+  const nowMinutes = referenceDate.getHours() * 60 + referenceDate.getMinutes();
+  const todays = dutiesForDate(todayK)
+    .slice()
+    .sort((a, b) => (minutesFromTime(a.start) ?? 0) - (minutesFromTime(b.start) ?? 0));
+  const flights = todays.filter((duty) => typeToClass(duty.type) === "flight");
+
+  const ongoing = flights.find((duty) => isTimeWithinDuty(nowMinutes, duty.start, duty.end));
+  if (ongoing) {
+    const landing = ongoing.end ? ` · pousa ${ongoing.end}` : "";
+    return { title: `Voando ${ongoing.flight || ""}`.trim(), detail: `${dutyRoutePlain(ongoing)}${landing}`, cls: "flight" };
+  }
+
+  const nextFlight = flights.find((duty) => {
+    const startMinutes = minutesFromTime(duty.start);
+    return startMinutes !== null && startMinutes >= nowMinutes;
+  });
+  if (nextFlight) {
+    return { title: `Próximo voo hoje às ${nextFlight.start}`, detail: dutyRoutePlain(nextFlight), cls: "flight" };
+  }
+
+  const primary = todays[0];
+  if (primary) {
+    const cls = typeToClass(primary.type);
+    const labels = { off: "De folga hoje", standby: "Sobreaviso hoje", reserve: "Reserva hoje", training: "Treinamento hoje" };
+    const title = labels[cls] || `${badgeLabel(primary)} hoje`;
+    const timeRange = formatDutyTimeRange(primary);
+    const detail = [primary.from, timeRange].filter(Boolean).join(" · ");
+    return { title, detail, cls };
+  }
+
+  if (isInactiveDate(todayK)) {
+    return { title: "Pernoite entre voos", detail: "Sem voo publicado para hoje", cls: "flight" };
+  }
+
+  const upcoming = state.duties
+    .filter((duty) => duty.date > todayK)
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (upcoming) {
+    return {
+      title: `Próximo: ${badgeLabel(upcoming)}`,
+      detail: `${formatDate(upcoming.date)} · ${dutyRoutePlain(upcoming)}`,
+      cls: typeToClass(upcoming.type),
+    };
+  }
+
+  return { title: "Sem programação registrada", detail: "", cls: "off" };
+}
+
+function renderNowCard() {
+  if (!els.nowCard) return;
+  const show = state.duties.length > 0;
+  els.nowCard.hidden = !show;
+  if (!show) return;
+  const status = currentPilotStatus();
+  els.nowCard.dataset.kind = status.cls;
+  if (els.nowStatus) els.nowStatus.textContent = status.title;
+  if (els.nowDetail) {
+    els.nowDetail.textContent = status.detail || "";
+    els.nowDetail.hidden = !status.detail;
+  }
+  if (els.nowUpdated) {
+    els.nowUpdated.textContent = state.meta.updatedAt
+      ? `Atualizado ${new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(state.meta.updatedAt))}`
+      : "";
+  }
+  if (els.nowFresh) els.nowFresh.hidden = !isRosterFresh();
 }
 
 function formatUpdatedAt() {
@@ -1547,6 +1734,76 @@ function bedIcon() {
   `;
 }
 
+function calendarSegments(monthDates, monthDuties, currentToday) {
+  const segments = [];
+  let emptyRun = [];
+  const flushEmpty = () => {
+    if (!emptyRun.length) return;
+    // Colapsa apenas corridas de 2+ dias vazios; dia vazio isolado vira cartao normal.
+    if (emptyRun.length >= 2) {
+      segments.push({ type: "empty-range", days: emptyRun.slice() });
+    } else {
+      emptyRun.forEach(({ date, key }) => segments.push({ type: "day", date, key, dayDuties: [], inactive: false, isToday: false }));
+    }
+    emptyRun = [];
+  };
+  monthDates.forEach(({ date, key }) => {
+    const dayDuties = monthDuties.filter((duty) => duty.date === key);
+    const inactive = !dayDuties.length && isBetweenFlightDays(key, monthDuties);
+    const isToday = key === currentToday;
+    if (!dayDuties.length && !inactive && !isToday) {
+      emptyRun.push({ date, key });
+      return;
+    }
+    flushEmpty();
+    segments.push({ type: "day", date, key, dayDuties, inactive, isToday });
+  });
+  flushEmpty();
+  return segments;
+}
+
+function renderDaySegment(segment, currentToday) {
+  const { date, key, dayDuties, inactive } = segment;
+  const primary = dayDuties[0];
+  const badge = primary
+    ? `<span class="badge ${typeToClass(primary.type)}">${escapeHtml(badgeLabel(primary))}</span>`
+    : inactive
+      ? `<span class="badge flight">Voo</span>`
+      : "";
+  const duties = dayDuties.length
+    ? splitDayDutiesIntoJourneyBlocks(dayDuties).map((block, index, blocks) => renderJourneyBlock(block, index, blocks.length)).join("")
+    : inactive
+      ? `<div class="mini-duty flight inactive-duty">${bedIcon()}<span>Inativo</span></div>`
+      : `<div class="no-data">Sem dados</div>`;
+  const weekdayName = formatWeekdayName(date);
+  return `
+    <article class="day ${key === currentToday ? "today" : ""}" data-date="${key}">
+      <div class="day-number">
+        <span class="day-title"><span class="day-date">${date.getDate()}</span><span class="day-weekday">${escapeHtml(weekdayName)}</span></span>
+        ${badge}
+      </div>
+      ${duties}
+    </article>
+  `;
+}
+
+function renderEmptyRangeSegment(segment) {
+  const first = segment.days[0];
+  const last = segment.days[segment.days.length - 1];
+  const range = first.key === last.key
+    ? `${first.date.getDate()}`
+    : `${first.date.getDate()}–${last.date.getDate()}`;
+  const monthName = formatMonth(first.date).split(" ")[0];
+  return `
+    <article class="day day-empty-range" data-empty-from="${first.key}" data-empty-to="${last.key}">
+      <div class="empty-range">
+        <span class="empty-range-dates">${escapeHtml(range)} de ${escapeHtml(monthName)}</span>
+        <span class="empty-range-note">${segment.days.length} dias sem programação</span>
+      </div>
+    </article>
+  `;
+}
+
 function renderCalendar() {
   els.monthTitle.textContent = formatMonth(state.visibleMonth);
   els.monthLabel.textContent = formatMonth(state.visibleMonth);
@@ -1560,38 +1817,158 @@ function renderCalendar() {
   const currentToday = todayKey();
   const monthDuties = dutiesForMonth();
   const monthDates = datesForVisibleMonth();
+  const segments = calendarSegments(monthDates, monthDuties, currentToday);
 
-  monthDates.forEach(({ date, key }) => {
-    const dayDuties = monthDuties.filter((duty) => duty.date === key);
-    const primary = dayDuties[0];
-    const inactive = !dayDuties.length && isBetweenFlightDays(key, monthDuties);
-    const badge = primary
-      ? `<span class="badge ${typeToClass(primary.type)}">${escapeHtml(badgeLabel(primary))}</span>`
-      : inactive
-        ? `<span class="badge flight">Voo</span>`
-        : "";
-    const duties = dayDuties.length ? splitDayDutiesIntoJourneyBlocks(dayDuties).map((block, index, blocks) => renderJourneyBlock(block, index, blocks.length)).join("") : inactive
-      ? `<div class="mini-duty flight inactive-duty">${bedIcon()}<span>Inativo</span></div>`
-      : `<div class="no-data">Sem dados</div>`;
-    const weekdayName = formatWeekdayName(date);
-    els.calendar.insertAdjacentHTML("beforeend", `
-      <article class="day ${key === currentToday ? "today" : ""}" data-date="${key}">
-        <div class="day-number">
-          <span class="day-title"><span class="day-date">${date.getDate()}</span><span class="day-weekday">${escapeHtml(weekdayName)}</span></span>
-          ${badge}
-        </div>
-        ${duties}
-      </article>
-    `);
-  });
+  const html = segments
+    .map((segment) => (segment.type === "empty-range" ? renderEmptyRangeSegment(segment) : renderDaySegment(segment, currentToday)))
+    .join("");
+  els.calendar.insertAdjacentHTML("beforeend", html);
 }
 
 function render() {
   if (els.pilotName) els.pilotName.value = state.meta.pilotName || "";
   els.scheduleFooter.textContent = formatUpdatedAt();
   renderSummary();
+  renderNowCard();
   renderCalendar();
-  if (state.mode === "admin") renderFamilyAccessList();
+  if (state.mode === "admin") {
+    renderFamilyAccessList();
+    renderDutyEditorForVisibleMonth();
+  }
+}
+
+const DUTY_TYPE_OPTIONS = ["Voo", "Folga", "Reserva", "Sobreaviso", "Treinamento", "Férias", "Licença", "Programação"];
+
+function renderDutyEditorForVisibleMonth() {
+  if (!els.dutyEditorList) return;
+  const monthDuties = dutiesForMonth();
+  if (!monthDuties.length) {
+    els.dutyEditorList.innerHTML = `<div class="duty-editor-empty">Nenhum item neste mês. Importe um PDF ou use "Adicionar item".</div>`;
+    return;
+  }
+  els.dutyEditorList.innerHTML = monthDuties.map((duty) => {
+    const cls = typeToClass(duty.type);
+    const time = formatDutyTimeRange(duty);
+    const info = [dutyRoutePlain(duty), time].filter(Boolean).join(" · ");
+    const dayNum = Number(duty.date.slice(8, 10));
+    return `
+      <div class="duty-editor-row" data-duty-id="${escapeHtml(duty.id)}">
+        <span class="duty-editor-day">${dayNum}</span>
+        <span class="badge ${cls}">${escapeHtml(badgeLabel(duty))}</span>
+        <span class="duty-editor-info">${escapeHtml(info || duty.type)}</span>
+        <span class="duty-editor-actions">
+          <button type="button" class="duty-edit" data-duty-id="${escapeHtml(duty.id)}">Editar</button>
+          <button type="button" class="duty-delete" data-duty-id="${escapeHtml(duty.id)}">Excluir</button>
+        </span>
+      </div>`;
+  }).join("");
+}
+
+function dutyTypeOptionsMarkup(selectedType) {
+  const options = DUTY_TYPE_OPTIONS.includes(selectedType) || !selectedType
+    ? DUTY_TYPE_OPTIONS
+    : [selectedType, ...DUTY_TYPE_OPTIONS];
+  return options
+    .map((type) => `<option value="${escapeHtml(type)}"${type === selectedType ? " selected" : ""}>${escapeHtml(type)}</option>`)
+    .join("");
+}
+
+function setDutyFormError(message) {
+  if (!els.dutyFormError) return;
+  els.dutyFormError.textContent = message;
+  els.dutyFormError.className = "import-status visible error";
+}
+
+function clearDutyFormError() {
+  if (!els.dutyFormError) return;
+  els.dutyFormError.textContent = "";
+  els.dutyFormError.className = "import-status";
+}
+
+function openDutyModal(duty = null) {
+  if (!els.dutyModal) return;
+  state.editingDutyId = duty?.id || null;
+  if (els.dutyModalTitle) els.dutyModalTitle.textContent = duty ? "Editar item" : "Adicionar item";
+  const field = els.dutyField;
+  if (field.type) field.type.innerHTML = dutyTypeOptionsMarkup(duty?.type || "Voo");
+  if (field.date) field.date.value = duty?.date || dateKey(state.visibleMonth);
+  if (field.from) field.from.value = duty?.from || "";
+  if (field.to) field.to.value = duty?.to || "";
+  if (field.flight) field.flight.value = duty?.flight || "";
+  if (field.start) field.start.value = duty?.start || "";
+  if (field.end) field.end.value = duty?.end || "";
+  if (field.reportTime) field.reportTime.value = duty?.reportTime || "";
+  if (field.notes) field.notes.value = duty?.notes || "";
+  if (els.deleteDutyButton) els.deleteDutyButton.hidden = !duty;
+  clearDutyFormError();
+  els.dutyModal.hidden = false;
+  requestAnimationFrame(() => field.date?.focus());
+}
+
+function closeDutyModal() {
+  if (els.dutyModal) els.dutyModal.hidden = true;
+  state.editingDutyId = null;
+}
+
+function buildDutyFromForm() {
+  const field = els.dutyField;
+  const isoDate = parseDate(field.date?.value || "");
+  if (!isoDate) return { error: "Informe uma data válida." };
+  const start = String(field.start?.value || "").trim();
+  const end = String(field.end?.value || "").trim();
+  const report = String(field.reportTime?.value || "").trim();
+  if (start && !normalizeTime(start)) return { error: "Horário de início inválido (use HH:MM)." };
+  if (end && !normalizeTime(end)) return { error: "Horário de fim inválido (use HH:MM)." };
+  if (report && !normalizeTime(report)) return { error: "Horário de apresentação inválido (use HH:MM)." };
+  const duty = normalizeDuty({
+    id: state.editingDutyId || undefined,
+    date: isoDate,
+    type: field.type?.value || "Voo",
+    from: field.from?.value || "",
+    to: field.to?.value || "",
+    flight: field.flight?.value || "",
+    start: normalizeTime(start),
+    end: normalizeTime(end),
+    reportTime: normalizeTime(report),
+    notes: field.notes?.value || "",
+  });
+  if (!duty) return { error: "Não foi possível salvar este item." };
+  return { duty };
+}
+
+function upsertDuty(duty) {
+  const index = state.duties.findIndex((item) => item.id === duty.id);
+  if (index >= 0) state.duties[index] = duty;
+  else state.duties.push(duty);
+  state.meta.updatedAt = new Date().toISOString();
+  sortDuties();
+  saveLocal();
+  const [year, month] = duty.date.split("-").map(Number);
+  state.visibleMonth = new Date(year, month - 1, 1);
+  render();
+}
+
+function deleteDutyById(id) {
+  const before = state.duties.length;
+  state.duties = state.duties.filter((item) => item.id !== id);
+  if (state.duties.length === before) return false;
+  state.meta.updatedAt = new Date().toISOString();
+  saveLocal();
+  render();
+  return true;
+}
+
+function submitDutyForm(event) {
+  event.preventDefault();
+  const result = buildDutyFromForm();
+  if (result.error) {
+    setDutyFormError(result.error);
+    return;
+  }
+  const wasEditing = Boolean(state.editingDutyId);
+  upsertDuty(result.duty);
+  closeDutyModal();
+  setImportStatus(wasEditing ? "Item atualizado. Publique para enviar à família." : "Item salvo. Publique para enviar à família.", "ok");
 }
 
 function setImportStatus(message, tone = "busy") {
@@ -1789,11 +2166,15 @@ async function loadPublishedRoster(options = {}) {
   return false;
 }
 
+let rosterLoadSeq = 0;
+
 async function loadFirebaseRoster(options = {}) {
   const { useActiveMonth = false, showLoading: shouldShowLoading = true } = options;
   if (!firebaseState.user) return false;
   if (shouldShowLoading) showLoading("Carregando escala...");
   const pilotId = firebaseState.targetPilotId;
+  const loadId = ++rosterLoadSeq;
+  const isStale = () => loadId !== rosterLoadSeq;
   if (!pilotId) {
     setSyncState("idle", "Nenhum piloto vinculado a esta conta.", "");
     state.duties = [];
@@ -1815,6 +2196,9 @@ async function loadFirebaseRoster(options = {}) {
       .collection("rosters")
       .doc(rosterMonth)
       .get();
+
+    // Uma carga mais recente (usuario trocou de mes rapido) tornou esta obsoleta.
+    if (isStale()) return false;
 
     if (!snapshot.exists) {
       state.duties = state.duties.filter((duty) => !duty.date.startsWith(rosterMonth));
@@ -1839,6 +2223,7 @@ async function loadFirebaseRoster(options = {}) {
       );
     }
     render();
+    if (state.mode === "family") scheduleRosterSeen();
     return true;
   } catch (error) {
     console.error(error);
@@ -2045,6 +2430,31 @@ function bindEvents() {
       setImportStatus(firebaseErrorMessage(error), "error");
     }
   });
+  els.addDutyButton?.addEventListener("click", () => openDutyModal(null));
+  els.dutyForm?.addEventListener("submit", submitDutyForm);
+  els.cancelDutyButton?.addEventListener("click", closeDutyModal);
+  els.deleteDutyButton?.addEventListener("click", () => {
+    if (state.editingDutyId) {
+      deleteDutyById(state.editingDutyId);
+      setImportStatus("Item excluído. Publique para atualizar a família.", "ok");
+    }
+    closeDutyModal();
+  });
+  els.dutyModal?.addEventListener("click", (event) => {
+    if (event.target === els.dutyModal) closeDutyModal();
+  });
+  els.dutyEditorList?.addEventListener("click", (event) => {
+    const editButton = event.target.closest(".duty-edit");
+    const deleteButton = event.target.closest(".duty-delete");
+    if (editButton) {
+      const duty = state.duties.find((item) => item.id === editButton.dataset.dutyId);
+      if (duty) openDutyModal(duty);
+    } else if (deleteButton) {
+      if (deleteDutyById(deleteButton.dataset.dutyId)) {
+        setImportStatus("Item excluído. Publique para atualizar a família.", "ok");
+      }
+    }
+  });
   els.prevMonth.addEventListener("click", () => shiftMonth(-1));
   els.nextMonth.addEventListener("click", () => shiftMonth(1));
   els.todayButton.addEventListener("click", goToToday);
@@ -2060,6 +2470,7 @@ function init() {
   initFirebase();
   const isPilotRoute = isPilotPath();
   const shared = readShareFromUrl();
+  if (shared) document.body.classList.add("share-mode");
   bindEvents();
 
   if (firebaseEnabled() && !shared) {

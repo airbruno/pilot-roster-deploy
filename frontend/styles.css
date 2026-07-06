@@ -9,6 +9,7 @@
   --blue: #5b8cff;
   --green: #2fb781;
   --amber: #d28a2e;
+  --teal: #1f9bb0;
   --red: #ef7676;
   --sky: #172840;
   --shadow: 0 20px 52px rgba(0, 0, 0, 0.42);
@@ -684,11 +685,14 @@ body.pilot-locked .today-fab {
   background: var(--blue);
 }
 
-.badge.reserve,
 .badge.standby,
-.item-type.reserve,
 .item-type.standby {
   background: var(--amber);
+}
+
+.badge.reserve,
+.item-type.reserve {
+  background: var(--teal);
 }
 
 .badge.training,
@@ -856,9 +860,12 @@ body.pilot-locked .today-fab {
   border-left-color: var(--green);
 }
 
-.mini-duty.reserve,
 .mini-duty.standby {
   border-left-color: var(--amber);
+}
+
+.mini-duty.reserve {
+  border-left-color: var(--teal);
 }
 
 .mini-duty.training {
@@ -1264,4 +1271,280 @@ body.family-mode .schedule-area {
     right: 14px;
   }
 
+}
+
+/* Cartao "Agora": status atual do piloto no topo da escala */
+.now-card {
+  align-items: center;
+  background: linear-gradient(135deg, var(--surface), var(--panel));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  position: relative;
+}
+
+.now-card[hidden] {
+  display: none;
+}
+
+.now-card::before {
+  background: var(--blue);
+  border-radius: 16px 0 0 16px;
+  content: "";
+  inset: 0 auto 0 0;
+  position: absolute;
+  width: 4px;
+}
+
+.now-card[data-kind="off"]::before {
+  background: var(--green);
+}
+
+.now-card[data-kind="standby"]::before,
+.now-card[data-kind="event"]::before {
+  background: var(--amber);
+}
+
+.now-card[data-kind="reserve"]::before {
+  background: var(--teal);
+}
+
+.now-card[data-kind="training"]::before {
+  background: #7056d9;
+}
+
+.now-card-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.now-card-eyebrow {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.now-card-status {
+  color: var(--ink);
+  font-size: 1.02rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.now-card-detail {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.now-card-detail[hidden] {
+  display: none;
+}
+
+.now-card-meta {
+  align-items: flex-end;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.now-card-updated {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.now-card-fresh {
+  background: var(--green);
+  border: none;
+  border-radius: 999px;
+  color: #04120c;
+  cursor: pointer;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 3px 10px;
+}
+
+.now-card-fresh[hidden] {
+  display: none;
+}
+
+/* Colapso de dias sem programacao no calendario */
+.day-empty-range {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  opacity: 0.75;
+}
+
+.empty-range {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  justify-content: space-between;
+}
+
+.empty-range-dates {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.empty-range-note {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+/* Editor manual de escala (modo piloto) */
+.duty-editor.admin-only {
+  margin-top: 16px;
+}
+
+body.family-mode .duty-editor {
+  display: none;
+}
+
+.duty-editor-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.duty-editor-header h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.duty-editor-list {
+  display: grid;
+  gap: 6px;
+}
+
+.duty-editor-empty {
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 8px 0;
+}
+
+.duty-editor-row {
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: flex;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.duty-editor-day {
+  color: var(--ink);
+  font-weight: 800;
+  min-width: 22px;
+  text-align: center;
+}
+
+.duty-editor-info {
+  color: var(--muted);
+  flex: 1;
+  font-size: 0.82rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duty-editor-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.duty-editor-actions button {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 8px;
+}
+
+.duty-editor-actions .duty-delete {
+  color: var(--red);
+}
+
+/* Modal de item da escala */
+.duty-modal-card {
+  max-height: 90vh;
+  overflow-y: auto;
+  text-align: left;
+  width: min(420px, 92vw);
+}
+
+.duty-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.duty-form label {
+  color: var(--muted);
+  display: grid;
+  font-size: 0.78rem;
+  font-weight: 700;
+  gap: 4px;
+}
+
+.duty-form input,
+.duty-form select {
+  background: var(--navy);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  font-size: 0.92rem;
+  padding: 9px 10px;
+  width: 100%;
+}
+
+.duty-form-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.duty-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.duty-form-actions button {
+  flex: 1;
+}
+
+.danger-button {
+  background: transparent;
+  border: 1px solid var(--red);
+  color: var(--red);
+}
+
+.danger-button[hidden] {
+  display: none;
+}
+
+/* Modo compartilhamento (?share=): sem sessao para encerrar */
+body.share-mode .toolbar-logout,
+body.share-mode .profile-menu {
+  display: none;
 }

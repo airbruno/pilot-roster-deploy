@@ -43,13 +43,26 @@ const pilotHtml = await readFile(path.join(frontendRoot, "piloto/index.html"), "
 const css = await readFile(path.join(frontendRoot, "styles.css"), "utf8");
 const serviceWorker = await readFile(path.join(frontendRoot, "service-worker.js"), "utf8");
 
+// Versionamento derivado do service worker: uma unica fonte de verdade.
+// O SW define CACHE_NAME e ?v=NN nos assets; os HTML devem referenciar o mesmo ?v=NN.
+const cacheNameMatch = serviceWorker.match(/CACHE_NAME\s*=\s*"([^"]+)"/);
+const assetVersionMatch = serviceWorker.match(/app\.js\?v=(\d+)/);
+const cacheName = cacheNameMatch ? cacheNameMatch[1] : "";
+const assetVersion = assetVersionMatch ? assetVersionMatch[1] : "";
+
 const checks = [
   [rootHtml.includes('id="pilotLogin"'), "index.html precisa conter a tela de login"],
   [pilotHtml.includes('id="pilotLogin"'), "piloto/index.html precisa conter a tela de login"],
-  [rootHtml.includes("user-scalable=no"), "index.html precisa impedir zoom por gesto"],
-  [pilotHtml.includes("user-scalable=no"), "piloto/index.html precisa impedir zoom por gesto"],
+  [!rootHtml.includes("user-scalable=no"), "index.html nao deve bloquear zoom (acessibilidade)"],
+  [!pilotHtml.includes("user-scalable=no"), "piloto/index.html nao deve bloquear zoom (acessibilidade)"],
   [rootHtml.includes("viewport-fit=cover"), "index.html precisa respeitar safe area do PWA"],
   [pilotHtml.includes("viewport-fit=cover"), "piloto/index.html precisa respeitar safe area do PWA"],
+  [Boolean(cacheName), "service-worker.js precisa definir CACHE_NAME"],
+  [Boolean(assetVersion), "service-worker.js precisa versionar os assets com ?v=NN"],
+  [rootHtml.includes(`app.js?v=${assetVersion}`), "index.html precisa referenciar o app.js na versao do service worker"],
+  [pilotHtml.includes(`app.js?v=${assetVersion}`), "piloto/index.html precisa referenciar o app.js na versao do service worker"],
+  [rootHtml.includes(`styles.css?v=${assetVersion}`), "index.html precisa referenciar o styles.css na versao do service worker"],
+  [pilotHtml.includes(`styles.css?v=${assetVersion}`), "piloto/index.html precisa referenciar o styles.css na versao do service worker"],
   [rootHtml.includes('id="googleLoginButton"'), "index.html precisa conter login com Google"],
   [pilotHtml.includes('id="googleLoginButton"'), "piloto/index.html precisa conter login com Google"],
   [rootHtml.includes('id="passwordAccessButton"'), "index.html precisa conter acesso sem Google"],
@@ -76,7 +89,10 @@ const checks = [
   [css.includes(".modal-overlay"), "styles.css precisa conter modal"],
   [css.includes(".login-screen"), "styles.css precisa conter estilos do login"],
   [css.includes("grid-template-columns: 42px minmax(0, 1fr) 42px"), "seletor de mes precisa manter tres colunas no mobile"],
-  [serviceWorker.includes("escala-familiar-v24"), "service-worker.js precisa estar na versão de cache atual"],
+  [rootHtml.includes('id="nowCard"'), "index.html precisa conter o cartao Agora"],
+  [pilotHtml.includes('id="nowCard"'), "piloto/index.html precisa conter o cartao Agora"],
+  [rootHtml.includes('id="dutyModal"'), "index.html precisa conter o editor manual de itens"],
+  [pilotHtml.includes('id="dutyModal"'), "piloto/index.html precisa conter o editor manual de itens"],
 ];
 
 const failures = checks.filter(([ok]) => !ok).map(([, message]) => message);
