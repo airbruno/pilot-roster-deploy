@@ -175,3 +175,30 @@ test("mes visivel inicia no mes atual, nao num mes fixo", async () => {
   const { app } = await loadApp({ now: "2026-03-15T10:00:00" });
   assert.equal(app.monthKey(app.state.visibleMonth), "2026-03");
 });
+
+function mockPilotDb(activeRosterMonth) {
+  return {
+    collection: () => ({
+      doc: () => ({
+        get: async () => ({ exists: true, data: () => ({ displayName: "Bruno", activeRosterMonth }) }),
+      }),
+    }),
+  };
+}
+
+test("loadFirebasePilotProfile NAO pula para activeRosterMonth quando updateVisibleMonth=false", async () => {
+  const { app } = await loadApp({ now: "2026-07-06T10:00:00" });
+  app.firebaseState.db = mockPilotDb("2026-06");
+  app.state.visibleMonth = new Date(2026, 6, 1); // julho (mes atual)
+  await app.loadFirebasePilotProfile("uid", { updateVisibleMonth: false });
+  assert.equal(app.monthKey(app.state.visibleMonth), "2026-07", "deve permanecer no mes atual");
+  assert.equal(app.state.meta.pilotName, "Bruno", "ainda carrega o perfil do piloto");
+});
+
+test("loadFirebasePilotProfile ainda respeita activeRosterMonth quando updateVisibleMonth=true", async () => {
+  const { app } = await loadApp({ now: "2026-07-06T10:00:00" });
+  app.firebaseState.db = mockPilotDb("2026-06");
+  app.state.visibleMonth = new Date(2026, 6, 1);
+  await app.loadFirebasePilotProfile("uid", { updateVisibleMonth: true });
+  assert.equal(app.monthKey(app.state.visibleMonth), "2026-06");
+});

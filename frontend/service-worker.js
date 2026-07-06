@@ -1,11 +1,11 @@
-const CACHE_NAME = "escala-familiar-v27";
+const CACHE_NAME = "escala-familiar-v28";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/piloto/",
-  "/styles.css?v=45",
-  "/app.js?v=45",
-  "/firebase-bundle.js?v=45",
+  "/styles.css?v=46",
+  "/app.js?v=46",
+  "/firebase-bundle.js?v=46",
   "/config.js",
   "/manifest.webmanifest",
   "/icons/app-icon.svg",

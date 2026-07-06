@@ -1370,7 +1370,8 @@ async function loadFirebaseSession(user) {
 
   if (isPilotRoute && profile.role === "pilot") {
     setMode("admin");
-    await loadFirebasePilotProfile(user.uid);
+    // Abrir sempre no mes atual, nao no ultimo mes publicado (activeRosterMonth).
+    await loadFirebasePilotProfile(user.uid, { updateVisibleMonth: false });
     await loadFamilyAccessList();
     loadLocal();
     render();
@@ -1379,7 +1380,7 @@ async function loadFirebaseSession(user) {
 
   await claimPendingFamilyAccess();
   setMode("family");
-  await loadPublishedRoster({ useActiveMonth: true });
+  await loadPublishedRoster({ useActiveMonth: false });
 }
 
 async function loadFirebasePilotProfile(pilotId, options = {}) {
