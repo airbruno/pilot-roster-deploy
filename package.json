@@ -9,6 +9,11 @@
     "check:visual": "node scripts/visual-check.mjs",
     "test": "node --test tests/*.test.mjs",
     "predeploy": "npm run check:static && npm run check:parser && npm run check:journeys && npm run check:functions && npm test",
-    "deploy:firebase": "firebase deploy"
+    "deploy:firebase": "firebase deploy",
+    "build:firebase": "esbuild web-src/firebase-entry.js --bundle --minify --format=iife --target=es2019 --outfile=frontend/firebase-bundle.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.1",
+    "firebase": "^10.14.1"
   }
 }

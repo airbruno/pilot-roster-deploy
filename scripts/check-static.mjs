@@ -16,6 +16,7 @@ const requiredFiles = [
   "icons/app-icon.svg",
   "icons/app-icon-maskable.svg",
   "config.js",
+  "firebase-bundle.js",
 ];
 
 for (const file of requiredFiles) {
@@ -93,6 +94,11 @@ const checks = [
   [pilotHtml.includes('id="nowCard"'), "piloto/index.html precisa conter o cartao Agora"],
   [rootHtml.includes('id="dutyModal"'), "index.html precisa conter o editor manual de itens"],
   [pilotHtml.includes('id="dutyModal"'), "piloto/index.html precisa conter o editor manual de itens"],
+  [rootHtml.includes(`firebase-bundle.js?v=${assetVersion}`), "index.html precisa carregar o firebase-bundle na versao do service worker"],
+  [pilotHtml.includes(`firebase-bundle.js?v=${assetVersion}`), "piloto/index.html precisa carregar o firebase-bundle na versao do service worker"],
+  [!rootHtml.includes("gstatic.com/firebasejs"), "index.html nao deve mais carregar o SDK compat do gstatic"],
+  [!pilotHtml.includes("gstatic.com/firebasejs"), "piloto/index.html nao deve mais carregar o SDK compat do gstatic"],
+  [serviceWorker.includes("/firebase-bundle.js?v="), "service-worker.js precisa precachear o firebase-bundle"],
 ];
 
 const failures = checks.filter(([ok]) => !ok).map(([, message]) => message);

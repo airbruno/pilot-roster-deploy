@@ -1,10 +1,11 @@
-const CACHE_NAME = "escala-familiar-v26";
+const CACHE_NAME = "escala-familiar-v27";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/piloto/",
-  "/styles.css?v=44",
-  "/app.js?v=44",
+  "/styles.css?v=45",
+  "/app.js?v=45",
+  "/firebase-bundle.js?v=45",
   "/config.js",
   "/manifest.webmanifest",
   "/icons/app-icon.svg",
@@ -48,20 +49,6 @@ self.addEventListener("fetch", (event) => {
           return response;
         })
         .catch(() => caches.match(request).then((cached) => cached || caches.match("/index.html")))
-    );
-    return;
-  }
-
-  if (url.hostname === "www.gstatic.com") {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const fetchAndCache = fetch(request).then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          return response;
-        }).catch(() => cached);
-        return cached || fetchAndCache;
-      })
     );
     return;
   }
