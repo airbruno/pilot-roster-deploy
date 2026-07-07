@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+/* Design tokens (evolução da paleta atual do app vanilla) — expostos como
+   utilitários Tailwind: text-ink, bg-panel, border-line, text-flight, etc. */
+@theme {
+  --color-ink: #eef4ff;
+  --color-muted: #97a6bb;
+  --color-line: #22303f;
+  --color-surface: #111a27;
+  --color-panel: #0c141f;
+  --color-navy: #0a1019;
+  --color-bg: #070b12;
+
+  --color-flight: #5b8cff;
+  --color-off: #2fb781;
+  --color-standby: #d28a2e;
+  --color-reserve: #1f9bb0;
+  --color-training: #7c66e6;
+  --color-event: #64748b;
+  --color-danger: #ef7676;
+
+  --radius-card: 16px;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: radial-gradient(1200px 600px at 15% -10%, #16233a 0%, transparent 55%),
+    var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Respeita as safe areas do PWA em telas com notch */
+.safe-px {
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
