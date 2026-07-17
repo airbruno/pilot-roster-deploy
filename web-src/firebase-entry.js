@@ -9,9 +9,8 @@
 //   auth:      auth(), auth.GoogleAuthProvider, onAuthStateChanged, signOut,
 //              signIn/createUserWithEmailAndPassword, sendPasswordResetEmail,
 //              signInWithPopup, signInWithRedirect
-//   firestore: firestore(), collection().doc().get()/set(), sub-collections,
-//              snapshot.exists/.data()/.forEach, enablePersistence (via cache local)
-//   functions: httpsCallable(name)(data) -> { data }
+// Firestore e Functions ficam em firebase-data-bundle.js e so sao baixados depois
+// que uma sessao autenticada existe.
 import { initializeApp, getApps, getApp } from "firebase/app";
 import {
   getAuth,
@@ -24,75 +23,16 @@ import {
   signInWithRedirect,
   GoogleAuthProvider,
 } from "firebase/auth";
-import {
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-} from "firebase/firestore";
-import { getFunctions, httpsCallable } from "firebase/functions";
 
 let fbApp = null;
 let fbAuth = null;
-let fbDb = null;
+let dataFacade = null;
+let dataPromise = null;
 
 function ensureAuth() {
   if (!fbAuth) fbAuth = getAuth(fbApp);
   return fbAuth;
 }
-
-function ensureDb() {
-  if (!fbDb) {
-    // Persistencia offline configurada ja na inicializacao (substitui o antigo
-    // enablePersistence). Cache multi-aba equivale a { synchronizeTabs: true }.
-    fbDb = initializeFirestore(fbApp, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
-    });
-  }
-  return fbDb;
-}
-
-function wrapSnapshotDoc(snap) {
-  return { id: snap.id, exists: snap.exists(), data: () => snap.data() };
-}
-
-function wrapQueryDoc(snap) {
-  return { id: snap.id, data: () => snap.data() };
-}
-
-function wrapDocRef(ref) {
-  return {
-    collection: (sub) => wrapCollectionRef(collection(ref, sub)),
-    get: async () => wrapSnapshotDoc(await getDoc(ref)),
-    set: (data, options) => setDoc(ref, data, options || {}),
-  };
-}
-
-function wrapCollectionRef(ref) {
-  return {
-    doc: (id) => wrapDocRef(doc(ref, id)),
-    get: async () => {
-      const querySnapshot = await getDocs(ref);
-      return {
-        forEach: (callback) => querySnapshot.forEach((snap) => callback(wrapQueryDoc(snap))),
-        docs: querySnapshot.docs.map(wrapQueryDoc),
-      };
-    },
-  };
-}
-
-const dbFacade = {
-  collection: (path) => wrapCollectionRef(collection(ensureDb(), path)),
-  // Persistencia ja habilitada em ensureDb(); mantido para compatibilidade de chamada.
-  enablePersistence: () => {
-    ensureDb();
-    return Promise.resolve();
-  },
-};
 
 function authFacade() {
   const auth = ensureAuth();
@@ -109,13 +49,17 @@ function authFacade() {
 authFacade.GoogleAuthProvider = GoogleAuthProvider;
 
 const appFacade = {
-  functions: (region) => ({
-    httpsCallable: (name) => {
-      const callable = httpsCallable(getFunctions(fbApp, region), name);
-      return (data) => callable(data);
-    },
-  }),
+  functions: (region) => dataFacade.functions(region),
 };
+
+async function loadData() {
+  if (dataFacade) return dataFacade;
+  if (!dataPromise) {
+    dataPromise = import("./firebase-data-entry.js").then((module) => module.createDataFacade(fbApp));
+  }
+  dataFacade = await dataPromise;
+  return dataFacade;
+}
 
 window.firebase = {
   get apps() {
@@ -127,5 +71,6 @@ window.firebase = {
   },
   app: () => appFacade,
   auth: authFacade,
-  firestore: () => dbFacade,
+  loadData,
+  firestore: () => dataFacade.firestore(),
 };

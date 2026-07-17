@@ -16,7 +16,10 @@ const requiredFiles = [
   "icons/app-icon.svg",
   "icons/app-icon-maskable.svg",
   "config.js",
-  "firebase-bundle.js",
+  "bootstrap.js",
+  "firebase-v47/core.js",
+  "firebase-v47/chunks/chunk.js",
+  "firebase-v47/chunks/firebase-data-entry.js",
 ];
 
 for (const file of requiredFiles) {
@@ -60,8 +63,9 @@ const checks = [
   [pilotHtml.includes("viewport-fit=cover"), "piloto/index.html precisa respeitar safe area do PWA"],
   [Boolean(cacheName), "service-worker.js precisa definir CACHE_NAME"],
   [Boolean(assetVersion), "service-worker.js precisa versionar os assets com ?v=NN"],
-  [rootHtml.includes(`app.js?v=${assetVersion}`), "index.html precisa referenciar o app.js na versao do service worker"],
-  [pilotHtml.includes(`app.js?v=${assetVersion}`), "piloto/index.html precisa referenciar o app.js na versao do service worker"],
+  [serviceWorker.includes(`/app.js?v=${assetVersion}`), "service-worker.js precisa versionar app.js"],
+  [rootHtml.includes(`bootstrap.js?v=${assetVersion}`), "index.html precisa referenciar o bootstrap na versao do service worker"],
+  [pilotHtml.includes(`bootstrap.js?v=${assetVersion}`), "piloto/index.html precisa referenciar o bootstrap na versao do service worker"],
   [rootHtml.includes(`styles.css?v=${assetVersion}`), "index.html precisa referenciar o styles.css na versao do service worker"],
   [pilotHtml.includes(`styles.css?v=${assetVersion}`), "piloto/index.html precisa referenciar o styles.css na versao do service worker"],
   [rootHtml.includes('id="googleLoginButton"'), "index.html precisa conter login com Google"],
@@ -82,7 +86,7 @@ const checks = [
   [pilotHtml.includes('rel="manifest"'), "piloto/index.html precisa carregar o manifest"],
   [rootHtml.includes('href="/piloto/"'), "index.html precisa apontar para /piloto/"],
   [pilotHtml.includes('href="/"'), "piloto/index.html precisa apontar para o portal da família"],
-  [pilotHtml.includes("../app.js"), "piloto/index.html precisa carregar ../app.js"],
+  [pilotHtml.includes('/bootstrap.js'), "piloto/index.html precisa carregar o bootstrap compartilhado"],
   [css.includes(".today-fab"), "styles.css precisa conter o botao Hoje"],
   [css.includes(".google-login"), "styles.css precisa conter estilo do login Google"],
   [css.includes(".password-login-panel"), "styles.css precisa conter painel de acesso sem Google"],
@@ -94,11 +98,16 @@ const checks = [
   [pilotHtml.includes('id="nowCard"'), "piloto/index.html precisa conter o cartao Agora"],
   [rootHtml.includes('id="dutyModal"'), "index.html precisa conter o editor manual de itens"],
   [pilotHtml.includes('id="dutyModal"'), "piloto/index.html precisa conter o editor manual de itens"],
-  [rootHtml.includes(`firebase-bundle.js?v=${assetVersion}`), "index.html precisa carregar o firebase-bundle na versao do service worker"],
-  [pilotHtml.includes(`firebase-bundle.js?v=${assetVersion}`), "piloto/index.html precisa carregar o firebase-bundle na versao do service worker"],
+  [serviceWorker.includes("/firebase-v47/core.js"), "service-worker.js precisa precachear o nucleo Firebase"],
+  [serviceWorker.includes("/firebase-v47/chunks/firebase-data-entry.js"), "service-worker.js precisa precachear o modulo de dados Firebase"],
   [!rootHtml.includes("gstatic.com/firebasejs"), "index.html nao deve mais carregar o SDK compat do gstatic"],
   [!pilotHtml.includes("gstatic.com/firebasejs"), "piloto/index.html nao deve mais carregar o SDK compat do gstatic"],
-  [serviceWorker.includes("/firebase-bundle.js?v="), "service-worker.js precisa precachear o firebase-bundle"],
+  [rootHtml.includes('id="refreshButton"'), "index.html precisa conter atualizacao manual"],
+  [pilotHtml.includes('id="refreshButton"'), "piloto/index.html precisa conter atualizacao manual"],
+  [rootHtml.includes('id="syncBanner"'), "index.html precisa conter estado de sincronizacao"],
+  [pilotHtml.includes('id="syncBanner"'), "piloto/index.html precisa conter estado de sincronizacao"],
+  [rootHtml.includes('/icons/app-icon-180.png'), "index.html precisa conter apple-touch-icon PNG"],
+  [serviceWorker.includes("self.skipWaiting()"), "service-worker.js precisa ativar atualizacoes automaticamente"],
 ];
 
 const failures = checks.filter(([ok]) => !ok).map(([, message]) => message);

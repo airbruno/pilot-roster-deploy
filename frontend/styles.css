@@ -566,7 +566,7 @@ body.pilot-locked .today-fab {
   border-radius: 0 0 8px 0;
   box-shadow: none;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
   padding: 22px;
 }
 
@@ -575,6 +575,9 @@ body.pilot-locked .today-fab {
   display: flex;
   gap: 16px;
   justify-content: space-between;
+  position: sticky;
+  top: max(0px, env(safe-area-inset-top));
+  z-index: 12;
 }
 
 .toolbar-actions {
@@ -632,6 +635,12 @@ body.pilot-locked .today-fab {
   gap: 8px;
   min-height: 0;
   padding: 12px;
+  scroll-margin-top: calc(max(0px, env(safe-area-inset-top)) + 92px);
+}
+
+.day:not(.today) {
+  contain-intrinsic-size: 150px;
+  content-visibility: auto;
 }
 
 .day.today {
@@ -674,7 +683,7 @@ body.pilot-locked .today-fab {
   border-radius: 999px;
   color: #fff;
   display: inline-flex;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 800;
   min-height: 18px;
   padding: 2px 7px;
@@ -744,7 +753,7 @@ body.pilot-locked .today-fab {
 
 .journey-heading {
   color: #c8d6f2;
-  font-size: 0.7rem;
+  font-size: 0.78rem;
   font-weight: 900;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -846,7 +855,7 @@ body.pilot-locked .today-fab {
 .mini-report {
   color: var(--muted);
   display: block;
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   font-weight: 700;
   line-height: 1.25;
   padding-left: 6px;
@@ -963,6 +972,53 @@ body.family-mode .schedule-area {
   position: fixed;
   right: 18px;
   z-index: 20;
+}
+
+.today-fab[hidden] {
+  display: none;
+}
+
+.refresh-button svg {
+  transition: transform 160ms ease;
+}
+
+.refresh-button.is-refreshing svg {
+  animation: loading-spin 0.8s linear infinite;
+}
+
+.sync-banner {
+  align-items: center;
+  background: rgba(91, 140, 255, 0.09);
+  border: 1px solid rgba(91, 140, 255, 0.22);
+  border-radius: 8px;
+  color: var(--muted);
+  display: flex;
+  font-size: 0.82rem;
+  font-weight: 700;
+  gap: 8px;
+  margin-top: 12px;
+  min-height: 38px;
+  padding: 8px 11px;
+}
+
+.sync-banner::before {
+  background: currentColor;
+  border-radius: 999px;
+  content: "";
+  flex: 0 0 7px;
+  height: 7px;
+  width: 7px;
+}
+
+.sync-banner.offline,
+.sync-banner.error {
+  background: rgba(229, 158, 48, 0.1);
+  border-color: rgba(229, 158, 48, 0.28);
+  color: #e7bd76;
+}
+
+.sync-banner[hidden] {
+  display: none;
 }
 
 .update-app-button {
@@ -1238,6 +1294,14 @@ body.family-mode .schedule-area {
 
   .schedule-toolbar {
     gap: 12px;
+    background: rgba(13, 21, 32, 0.96);
+    border-bottom: 1px solid rgba(49, 66, 86, 0.72);
+    margin: -14px -14px 0;
+    padding: 14px;
+  }
+
+  body.logged-in .schedule-toolbar > div:first-child {
+    padding-right: 52px;
   }
 
   .toolbar-actions {
@@ -1251,7 +1315,7 @@ body.family-mode .schedule-area {
   }
 
   .badge {
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     min-height: 20px;
   }
 
@@ -1325,7 +1389,7 @@ body.family-mode .schedule-area {
 
 .now-card-eyebrow {
   color: var(--muted);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1359,7 +1423,7 @@ body.family-mode .schedule-area {
 
 .now-card-updated {
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: 0.78rem;
   font-weight: 600;
 }
 
@@ -1369,7 +1433,7 @@ body.family-mode .schedule-area {
   border-radius: 999px;
   color: #04120c;
   cursor: pointer;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 800;
   padding: 3px 10px;
 }

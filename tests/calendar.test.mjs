@@ -90,15 +90,35 @@ test("mes sem escala mostra estado vazio orientando o usuario", async () => {
   assert.match(querySelector("#calendar").innerHTML, /empty-state/);
 });
 
-test("navegar para mes sem itens colapsa tudo mas preserva o estado", async () => {
+test("navegar para mes sem itens mostra o mes vazio e preserva o historico", async () => {
   const { app, querySelector } = await loadWithRoster();
   app.state.visibleMonth = new Date(2026, 7, 1);
   app.render();
   const html = querySelector("#calendar").innerHTML;
   assert.equal((html.match(/data-date="2026-08-\d{2}"/g) || []).length, 0, "mes vazio colapsa todos os dias");
-  assert.ok(html.includes("day-empty-range"), "mes vazio mostra bloco colapsado");
+  assert.match(html, /Nenhuma escala disponível para agosto de 2026/);
   assert.ok(!html.includes("LA3000"), "voos de julho nao devem vazar para agosto");
   assert.equal(app.state.duties.length, 5, "duties de julho continuam no estado");
+});
+
+test("abertura posiciona o card de hoje apenas uma vez", async () => {
+  const { app, querySelector } = await loadWithRoster();
+  const todayCard = querySelector('.day[data-date="2026-07-06"]');
+
+  assert.equal(app.scrollToToday({ initial: true }), true);
+  assert.equal(todayCard.scrollCalls.length, 1);
+  assert.equal(todayCard.scrollCalls[0].behavior, "auto");
+  assert.equal(todayCard.scrollCalls[0].block, "start");
+
+  assert.equal(app.scrollToToday({ initial: true }), false, "sincronizacao nao deve reposicionar a tela");
+  assert.equal(todayCard.scrollCalls.length, 1);
+});
+
+test("posicionamento inicial nao altera um mes escolhido manualmente", async () => {
+  const { app } = await loadWithRoster();
+  app.state.visibleMonth = new Date(2026, 7, 1);
+  assert.equal(app.scrollToToday({ initial: true }), false);
+  assert.equal(app.monthKey(app.state.visibleMonth), "2026-08");
 });
 
 test("resumo conta dias distintos, nao itens (2 voos no mesmo dia = 0 folgas)", async () => {

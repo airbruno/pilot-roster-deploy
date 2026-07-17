@@ -10,7 +10,7 @@
     "test": "node --test tests/*.test.mjs",
     "predeploy": "npm run check:static && npm run check:parser && npm run check:journeys && npm run check:functions && npm test",
     "deploy:firebase": "firebase deploy",
-    "build:firebase": "esbuild web-src/firebase-entry.js --bundle --minify --format=iife --target=es2019 --outfile=frontend/firebase-bundle.js"
+    "build:firebase": "esbuild web-src/firebase-entry.js --bundle --splitting --minify --format=esm --target=es2020 --outdir=frontend/firebase-v47 --entry-names=core --chunk-names=chunks/[name]"
   },
   "devDependencies": {
     "esbuild": "^0.28.1",

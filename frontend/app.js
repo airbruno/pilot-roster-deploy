@@ -27,8 +27,10 @@ const els = {
   monthLabel: document.querySelector("#monthLabel"),
   prevMonth: document.querySelector("#prevMonth"),
   nextMonth: document.querySelector("#nextMonth"),
+  refreshButton: document.querySelector("#refreshButton"),
   calendar: document.querySelector("#calendar"),
   scheduleFooter: document.querySelector("#scheduleFooter"),
+  syncBanner: document.querySelector("#syncBanner"),
   todayButton: document.querySelector("#todayButton"),
   pilotLogin: document.querySelector("#pilotLogin"),
   pilotLoginForm: document.querySelector("#pilotLoginForm"),
@@ -105,6 +107,10 @@ const loadingState = {
   depth: 0,
   message: "Carregando...",
 };
+let hasAnchoredToday = false;
+let todayVisibilityObserver = null;
+let hasUnpublishedChanges = false;
+let pendingServiceWorkerRegistration = null;
 const firebaseState = {
   app: null,
   auth: null,
@@ -230,6 +236,12 @@ function initFirebase() {
     ? window.firebase.app()
     : window.firebase.initializeApp(FIREBASE_CONFIG);
   firebaseState.auth = window.firebase.auth();
+  return true;
+}
+
+async function ensureFirebaseServices() {
+  if (firebaseState.db && firebaseState.functions) return true;
+  await window.firebase.loadData();
   firebaseState.db = window.firebase.firestore();
   firebaseState.functions = window.firebase.app().functions(FUNCTIONS_REGION);
   enableFirestoreOffline();
@@ -1316,6 +1328,7 @@ async function authenticateWithGoogle() {
 }
 
 async function ensureFirebaseUserProfile(user, fallbackRole) {
+  await ensureFirebaseServices();
   const userRef = firebaseState.db.collection("users").doc(user.uid);
   const snapshot = await userRef.get();
   if (snapshot.exists) return { ...snapshot.data(), __created: false };
@@ -1351,6 +1364,7 @@ async function loadFirebaseSession(user) {
     return;
   }
   setProfileMenuUser(user);
+  await ensureFirebaseServices();
 
   const isPilotRoute = isPilotPath();
   const profile = await ensureFirebaseUserProfile(user, currentAuthRole());
@@ -1369,18 +1383,30 @@ async function loadFirebaseSession(user) {
   setPilotLocked(false);
 
   if (isPilotRoute && profile.role === "pilot") {
-    setMode("admin");
+    setMode("admin", { renderNow: false });
     // Abrir sempre no mes atual, nao no ultimo mes publicado (activeRosterMonth).
     await loadFirebasePilotProfile(user.uid, { updateVisibleMonth: false });
     await loadFamilyAccessList();
     loadLocal();
     render();
+    scrollToToday({ initial: true });
     return;
   }
 
   await claimPendingFamilyAccess();
-  setMode("family");
+  setMode("family", { renderNow: false });
+  const hasCachedRoster = loadPublishedRosterCache();
+  if (hasCachedRoster) {
+    setSyncState("syncing", "Atualizando escala...", "cache");
+    render();
+    scrollToToday({ initial: true });
+    loadPublishedRoster({ useActiveMonth: false, showLoading: false })
+      .then(() => scrollToToday({ initial: true }))
+      .catch((error) => console.error(error));
+    return;
+  }
   await loadPublishedRoster({ useActiveMonth: false });
+  scrollToToday({ initial: true });
 }
 
 async function loadFirebasePilotProfile(pilotId, options = {}) {
@@ -1397,14 +1423,15 @@ async function loadFirebasePilotProfile(pilotId, options = {}) {
   return profile;
 }
 
-function setMode(mode) {
+function setMode(mode, options = {}) {
+  const { renderNow = true } = options;
   state.mode = mode;
   document.body.classList.toggle("family-mode", mode === "family");
   els.adminTab?.classList.toggle("active", mode === "admin");
   els.familyTab?.classList.toggle("active", mode === "family");
   if (els.adminTab) els.adminTab.hidden = firebaseEnabled() && firebaseState.profile?.role !== "pilot";
   els.portalLabel.textContent = mode === "family" ? `Portal da família de ${state.meta.pilotName || "piloto"}` : "Área do piloto";
-  render();
+  if (renderNow) render();
 }
 
 async function claimPendingFamilyAccess() {
@@ -1649,13 +1676,14 @@ function formatUpdatedAt() {
   return `${base} • ${syncState.message}`;
 }
 
-function emptyStateMarkup() {
+function emptyStateMarkup(month = state.visibleMonth) {
   const isOfflineFamily = state.mode === "family" && !navigator.onLine;
+  const selectedMonth = formatMonth(month);
   const message = isOfflineFamily
     ? "Sem internet e sem escala salva neste aparelho."
     : state.mode === "family"
-      ? "Nenhuma escala publicada ainda."
-      : "Importe um PDF ou carregue dados para visualizar a escala.";
+      ? `Nenhuma escala publicada para ${selectedMonth}.`
+      : `Nenhuma escala disponível para ${selectedMonth}.`;
   const detail = isOfflineFamily
     ? "Abra esta página online pelo menos uma vez para manter a última escala disponível offline."
     : state.mode === "family"
@@ -1680,7 +1708,18 @@ function updateConnectivityStatus() {
   } else {
     setSyncState("idle");
   }
-  render();
+  renderSyncBanner();
+  if (els.scheduleFooter) els.scheduleFooter.textContent = formatUpdatedAt();
+}
+
+function renderSyncBanner() {
+  if (!els.syncBanner) return;
+  const visible = state.mode === "family"
+    && Boolean(syncState.message)
+    && ["syncing", "offline", "error"].includes(syncState.mode);
+  els.syncBanner.hidden = !visible;
+  els.syncBanner.className = `sync-banner ${syncState.mode || "idle"}`;
+  els.syncBanner.textContent = visible ? syncState.message : "";
 }
 
 function dutiesForMonth() {
@@ -1810,13 +1849,14 @@ function renderCalendar() {
   els.monthLabel.textContent = formatMonth(state.visibleMonth);
   els.calendar.innerHTML = "";
 
-  if (!state.duties.length) {
+  const monthDuties = dutiesForMonth();
+  if (!monthDuties.length) {
     els.calendar.innerHTML = emptyStateMarkup();
+    updateTodayButtonVisibility();
     return;
   }
 
   const currentToday = todayKey();
-  const monthDuties = dutiesForMonth();
   const monthDates = datesForVisibleMonth();
   const segments = calendarSegments(monthDates, monthDuties, currentToday);
 
@@ -1824,6 +1864,7 @@ function renderCalendar() {
     .map((segment) => (segment.type === "empty-range" ? renderEmptyRangeSegment(segment) : renderDaySegment(segment, currentToday)))
     .join("");
   els.calendar.insertAdjacentHTML("beforeend", html);
+  updateTodayButtonVisibility();
 }
 
 function render() {
@@ -1831,11 +1872,60 @@ function render() {
   els.scheduleFooter.textContent = formatUpdatedAt();
   renderSummary();
   renderNowCard();
+  renderSyncBanner();
   renderCalendar();
   if (state.mode === "admin") {
     renderFamilyAccessList();
     renderDutyEditorForVisibleMonth();
   }
+}
+
+function isCurrentMonthVisible() {
+  return monthKey(state.visibleMonth) === todayKey().slice(0, 7);
+}
+
+function updateTodayButtonVisibility() {
+  if (!els.todayButton) return;
+  todayVisibilityObserver?.disconnect?.();
+  todayVisibilityObserver = null;
+
+  if (!isCurrentMonthVisible()) {
+    els.todayButton.hidden = false;
+    return;
+  }
+
+  const todayCard = document.querySelector(`.day[data-date="${todayKey()}"]`);
+  if (!todayCard) {
+    els.todayButton.hidden = true;
+    return;
+  }
+
+  if (!("IntersectionObserver" in window)) {
+    els.todayButton.hidden = false;
+    return;
+  }
+
+  todayVisibilityObserver = new IntersectionObserver(([entry]) => {
+    els.todayButton.hidden = Boolean(entry?.isIntersecting);
+  }, { rootMargin: "-88px 0px -20% 0px", threshold: 0.15 });
+  todayVisibilityObserver.observe(todayCard);
+}
+
+function scrollToToday({ smooth = false, initial = false } = {}) {
+  if (initial && hasAnchoredToday) return false;
+  if (!isCurrentMonthVisible()) return false;
+  const todayCard = document.querySelector(`.day[data-date="${todayKey()}"]`);
+  if (!todayCard) return false;
+  if (initial) hasAnchoredToday = true;
+  const performScroll = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    todayCard.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+  }));
+  if (initial && document.readyState !== "complete") {
+    window.addEventListener("load", performScroll, { once: true });
+  } else {
+    performScroll();
+  }
+  return true;
 }
 
 const DUTY_TYPE_OPTIONS = ["Voo", "Folga", "Reserva", "Sobreaviso", "Treinamento", "Férias", "Licença", "Programação"];
@@ -1946,6 +2036,7 @@ function upsertDuty(duty) {
   saveLocal();
   const [year, month] = duty.date.split("-").map(Number);
   state.visibleMonth = new Date(year, month - 1, 1);
+  hasUnpublishedChanges = true;
   render();
 }
 
@@ -1954,6 +2045,7 @@ function deleteDutyById(id) {
   state.duties = state.duties.filter((item) => item.id !== id);
   if (state.duties.length === before) return false;
   state.meta.updatedAt = new Date().toISOString();
+  hasUnpublishedChanges = true;
   saveLocal();
   render();
   return true;
@@ -2069,6 +2161,7 @@ function importDuties(text, source = "texto") {
   const [year, month] = imported[0].date.split("-").map(Number);
   state.visibleMonth = new Date(year, month - 1, 1);
   replaceDutiesForMonths(imported);
+  hasUnpublishedChanges = true;
   saveLocal();
   render();
   setImportStatusHtml(importSummaryMarkup(imported, source), "ok");
@@ -2077,6 +2170,7 @@ function importDuties(text, source = "texto") {
 function addDuty(duty) {
   state.duties.push(duty);
   state.meta.updatedAt = new Date().toISOString();
+  hasUnpublishedChanges = true;
   sortDuties();
   saveLocal();
   render();
@@ -2084,48 +2178,66 @@ function addDuty(duty) {
 
 function shiftMonth(amount) {
   const shouldLoad = firebaseEnabled();
-  if (shouldLoad) showLoading("Carregando escala...");
   state.visibleMonth = new Date(state.visibleMonth.getFullYear(), state.visibleMonth.getMonth() + amount, 1);
-  if (firebaseEnabled()) loadPublishedRosterCache();
+  const hasCache = firebaseEnabled() && loadPublishedRosterCache();
+  if (state.mode === "family" && shouldLoad) {
+    setSyncState("syncing", "Atualizando escala...", hasCache ? "cache" : "");
+  } else if (shouldLoad) {
+    showLoading("Carregando escala...");
+  }
   render();
   if (shouldLoad) {
-    loadPublishedRoster({ useActiveMonth: false, showLoading: false }).finally(hideLoading);
+    loadPublishedRoster({ useActiveMonth: false, showLoading: false })
+      .finally(() => {
+        if (state.mode !== "family") hideLoading();
+      });
   }
 }
 
 function goToToday() {
   const shouldLoad = firebaseEnabled();
-  if (shouldLoad) showLoading("Carregando escala...");
   const today = new Date();
   state.visibleMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-  if (firebaseEnabled()) loadPublishedRosterCache();
+  const hasCache = firebaseEnabled() && loadPublishedRosterCache();
+  if (state.mode === "family" && shouldLoad) {
+    setSyncState("syncing", "Atualizando escala...", hasCache ? "cache" : "");
+  } else if (shouldLoad) {
+    showLoading("Carregando escala...");
+  }
   render();
-  const scrollToToday = () => requestAnimationFrame(() => {
-    const todayCard = document.querySelector(`.day[data-date="${todayKey()}"]`);
-    if (todayCard) todayCard.scrollIntoView({ behavior: "smooth", block: "center" });
-  });
   if (shouldLoad) {
     loadPublishedRoster({ useActiveMonth: false, showLoading: false })
       .finally(() => {
-        hideLoading();
-        scrollToToday();
+        if (state.mode !== "family") hideLoading();
+        scrollToToday({ smooth: true });
       });
   } else {
-    scrollToToday();
+    scrollToToday({ smooth: true });
+  }
+}
+
+async function refreshCurrentRoster() {
+  if (!firebaseEnabled() || !firebaseState.user) return false;
+  els.refreshButton?.classList.add("is-refreshing");
+  try {
+    return await loadPublishedRoster({ useActiveMonth: false, showLoading: false });
+  } finally {
+    els.refreshButton?.classList.remove("is-refreshing");
   }
 }
 
 function showUpdateAppButton(registration) {
   if (!els.updateAppButton) return;
+  pendingServiceWorkerRegistration = registration;
   els.updateAppButton.hidden = false;
   els.updateAppButton.onclick = async () => {
     els.updateAppButton.disabled = true;
     els.updateAppButton.textContent = "Atualizando...";
     try {
-      if (registration.waiting) {
-        registration.waiting.postMessage({ type: "SKIP_WAITING" });
+      if (pendingServiceWorkerRegistration?.waiting) {
+        pendingServiceWorkerRegistration.waiting.postMessage({ type: "SKIP_WAITING" });
       } else {
-        await registration.update();
+        await pendingServiceWorkerRegistration?.update?.();
         window.location.reload();
       }
     } catch {
@@ -2134,19 +2246,34 @@ function showUpdateAppButton(registration) {
   };
 }
 
+function canReloadForAppUpdate() {
+  return state.mode === "family" || !hasUnpublishedChanges;
+}
+
+function activateWaitingServiceWorker(registration) {
+  if (!registration?.waiting) return;
+  pendingServiceWorkerRegistration = registration;
+  if (canReloadForAppUpdate()) {
+    registration.waiting.postMessage({ type: "SKIP_WAITING" });
+  } else {
+    showUpdateAppButton(registration);
+  }
+}
+
 function setupPwaUpdateFlow(registration) {
-  if (registration.waiting) showUpdateAppButton(registration);
+  if (registration.waiting) activateWaitingServiceWorker(registration);
   registration.addEventListener("updatefound", () => {
     const worker = registration.installing;
     if (!worker) return;
     worker.addEventListener("statechange", () => {
       if (worker.state === "installed" && navigator.serviceWorker.controller) {
-        showUpdateAppButton(registration);
+        activateWaitingServiceWorker(registration);
       }
     });
   });
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    window.location.reload();
+    if (canReloadForAppUpdate()) window.location.reload();
+    else showUpdateAppButton(registration);
   }, { once: true });
 }
 
@@ -2156,6 +2283,9 @@ function registerServiceWorker() {
     navigator.serviceWorker.register("/service-worker.js").then((registration) => {
       setupPwaUpdateFlow(registration);
       registration.update().catch(() => {});
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") registration.update().catch(() => {});
+      });
     }).catch(() => {
       // Ignore registration failures on unsupported local environments.
     });
@@ -2187,7 +2317,8 @@ async function loadFirebaseRoster(options = {}) {
   try {
     if (state.mode === "family") {
       setSyncState("syncing", "Sincronizando escala...", syncState.source || "");
-      render();
+      renderSyncBanner();
+      if (els.scheduleFooter) els.scheduleFooter.textContent = formatUpdatedAt();
     }
     await loadFirebasePilotProfile(pilotId, { updateVisibleMonth: useActiveMonth });
     const rosterMonth = monthKey(state.visibleMonth);
@@ -2284,6 +2415,7 @@ async function publishFirebaseRoster() {
     duties: payload.duties,
   }, rosterMonth);
   saveLocal();
+  hasUnpublishedChanges = false;
   render();
   return { ok: true, count: monthDuties.length, updatedAt: state.meta.updatedAt };
 }
@@ -2375,7 +2507,10 @@ function bindEvents() {
   });
   els.logoutButton?.addEventListener("click", logoutPilot);
   els.familyLogoutButton?.addEventListener("click", logoutPilot);
-  els.pilotName?.addEventListener("change", syncMetaFromInputs);
+  els.pilotName?.addEventListener("change", () => {
+    syncMetaFromInputs();
+    hasUnpublishedChanges = true;
+  });
   els.fileInput.addEventListener("change", async (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -2459,11 +2594,17 @@ function bindEvents() {
   els.prevMonth.addEventListener("click", () => shiftMonth(-1));
   els.nextMonth.addEventListener("click", () => shiftMonth(1));
   els.todayButton.addEventListener("click", goToToday);
+  els.refreshButton?.addEventListener("click", refreshCurrentRoster);
   window.addEventListener("online", () => {
     updateConnectivityStatus();
-    if (state.mode === "family") loadPublishedRoster();
+    if (state.mode === "family") loadPublishedRoster({ showLoading: false });
   });
   window.addEventListener("offline", updateConnectivityStatus);
+  window.addEventListener("beforeunload", (event) => {
+    if (!hasUnpublishedChanges) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
 }
 
 function init() {
@@ -2499,6 +2640,7 @@ function init() {
     }
     setPilotLocked(false);
     setMode("admin");
+    scrollToToday({ initial: true });
     return;
   }
   setPilotLocked(false);
@@ -2506,7 +2648,9 @@ function init() {
   if (!shared) {
     loadPublishedRosterCache();
     updateConnectivityStatus();
-    loadPublishedRoster();
+    loadPublishedRoster({ showLoading: false }).then(() => scrollToToday({ initial: true }));
+  } else {
+    scrollToToday({ initial: true });
   }
 }
 

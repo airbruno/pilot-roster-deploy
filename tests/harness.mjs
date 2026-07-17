@@ -63,7 +63,8 @@ function createElement(selector) {
     closest: () => null,
     contains: () => false,
     focus: () => {},
-    scrollIntoView: () => {},
+    scrollCalls: [],
+    scrollIntoView(options) { this.scrollCalls.push(options || {}); },
   };
   return element;
 }
@@ -114,6 +115,7 @@ export async function loadApp({
     document: {
       querySelector,
       addEventListener: () => {},
+      readyState: "complete",
       body: { classList: createElement("body").classList },
     },
     navigator: { onLine: true, serviceWorker: { addEventListener: () => {} } },

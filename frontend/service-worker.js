@@ -1,19 +1,29 @@
-const CACHE_NAME = "escala-familiar-v28";
+const CACHE_NAME = "escala-familiar-v29";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/piloto/",
-  "/styles.css?v=46",
-  "/app.js?v=46",
-  "/firebase-bundle.js?v=46",
+  "/styles.css?v=47",
+  "/app.js?v=47",
+  "/bootstrap.js?v=47",
+  "/firebase-v47/core.js",
+  "/firebase-v47/chunks/chunk.js",
+  "/firebase-v47/chunks/firebase-data-entry.js",
   "/config.js",
   "/manifest.webmanifest",
   "/icons/app-icon.svg",
   "/icons/app-icon-maskable.svg",
+  "/icons/app-icon-180.png",
+  "/icons/app-icon-192.png",
+  "/icons/app-icon-512.png",
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -42,13 +52,21 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+      caches.match(request).then((cached) => {
+        const refresh = fetch(request).then(async (response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(request, copy);
+          }
           return response;
-        })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match("/index.html")))
+        });
+        if (cached) {
+          event.waitUntil(refresh.catch(() => {}));
+          return cached;
+        }
+        return refresh.catch(() => caches.match("/index.html"));
+      })
     );
     return;
   }
