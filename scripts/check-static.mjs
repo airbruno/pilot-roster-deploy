@@ -99,7 +99,7 @@ const checks = [
   [rootHtml.includes('id="dutyModal"'), "index.html precisa conter o editor manual de itens"],
   [pilotHtml.includes('id="dutyModal"'), "piloto/index.html precisa conter o editor manual de itens"],
   [serviceWorker.includes("/firebase-v47/core.js"), "service-worker.js precisa precachear o nucleo Firebase"],
-  [serviceWorker.includes("/firebase-v47/chunks/firebase-data-entry.js"), "service-worker.js precisa precachear o modulo de dados Firebase"],
+  [!serviceWorker.includes('  "/firebase-v47/chunks/firebase-data-entry.js"'), "modulo de dados Firebase deve ser carregado somente apos login"],
   [!rootHtml.includes("gstatic.com/firebasejs"), "index.html nao deve mais carregar o SDK compat do gstatic"],
   [!pilotHtml.includes("gstatic.com/firebasejs"), "piloto/index.html nao deve mais carregar o SDK compat do gstatic"],
   [rootHtml.includes('id="refreshButton"'), "index.html precisa conter atualizacao manual"],

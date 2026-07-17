@@ -1,4 +1,4 @@
-const CACHE_NAME = "escala-familiar-v29";
+const CACHE_NAME = "escala-familiar-v30";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -8,7 +8,6 @@ const APP_SHELL = [
   "/bootstrap.js?v=47",
   "/firebase-v47/core.js",
   "/firebase-v47/chunks/chunk.js",
-  "/firebase-v47/chunks/firebase-data-entry.js",
   "/config.js",
   "/manifest.webmanifest",
   "/icons/app-icon.svg",
